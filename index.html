@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Ava (GPT‑o3) — Chat</title>
+<style>
+  :root { --bg:#0d0d0d; --panel:#0f1720; --muted:#9aa3b2; --accent:#6ea8fe; --ava:#2b2b2b; --user:#1e90ff; }
+  body { margin:0; font-family:Inter,Arial,Helvetica,sans-serif; background:var(--bg); color:#fff; display:flex; height:100vh; }
+  .sidebar { width:320px; background:var(--panel); padding:16px; box-sizing:border-box; border-right:1px solid rgba(255,255,255,0.02); }
+  .main { flex:1; display:flex; flex-direction:column; }
+  h1 { margin:0 0 8px 0; font-size:20px; }
+  .small { color:var(--muted); font-size:13px; margin-bottom:12px; }
+  #modelSelect, #clearConv, #downloadConv { width:100%; padding:8px; margin-top:6px; border-radius:6px; border:none; background:#0b1220; color:#fff; cursor:pointer; }
+  .chatArea { flex:1; display:flex; flex-direction:column; }
+  #messages { flex:1; padding:20px; overflow:auto; display:flex; flex-direction:column; gap:12px; }
+  .bubble { max-width:70%; padding:12px 14px; border-radius:12px; line-height:1.4; }
+  .bubble.ava { background:var(--ava); align-self:flex-start; color:#eaeaea; }
+  .bubble.user { background:var(--user); align-self:flex-end; color:#fff; }
+  .composer { display:flex; padding:12px; border-top:1px solid rgba(255,255,255,0.03); background:#071018; }
+  #input { flex:1; padding:10px 12px; border-radius:8px; border:none; background:#06121a; color:#fff; }
+  #sendBtn { margin-left:8px; padding:10px 14px; border-radius:8px; border:none; background:var(--accent); color:#04243b; cursor:pointer; }
+  .topBar { display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-bottom:1px solid rgba(255,255,255,0.02); background:#071018; }
+  .controls { display:flex; gap:8px; align-items:center; }
+  button.link { background:transparent; border:1px solid rgba(255,255,255,0.06); color:var(--muted); padding:6px 8px; border-radius:6px; cursor:pointer; }
+  .footerSmall { font-size:12px; color:var(--muted); margin-top:8px; }
+  a.smalllink { color:var(--accent); text-decoration:none; }
+</style>
+</head>
+<body>
+  <div class="sidebar">
+    <h1>Ava — GPT‑o3</h1>
+    <div class="small">Powerful ChatGPT-style AI running through Render server.</div>
+
+    <div style="margin-top:12px;">
+      <label for="modelSelect">Model</label>
+      <select id="modelSelect">
+        <option value="gpt-o3">gpt-o3</option>
+        <option value="gpt-4.1">gpt-4.1</option>
+        <option value="gpt-4o-mini">gpt-4o-mini</option>
+      </select>
+    </div>
+
+    <button id="clearConv">Clear conversation</button>
+    <button id="downloadConv">Download transcript</button>
+
+    <div class="footerSmall">
+      Hosted through Render — API key is hidden. Safe for public use.
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="topBar">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <div style="font-weight:600">Ava</div>
+        <div class="small" id="status">Ready</div>
+      </div>
+      <div class="controls"></div>
+    </div>
+
+    <div class="chatArea">
+      <div id="messages"></div>
+
+      <div class="composer">
+        <input id="input" placeholder="Ask Ava anything..." />
+        <button id="sendBtn">Send</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+const messagesDiv = document.getElementById('messages');
+const input = document.getElementById('input');
+const sendBtn = document.getElementById('sendBtn');
+const clearConv = document.getElementById('clearConv');
+const downloadConv = document.getElementById('downloadConv');
+const statusLbl = document.getElementById('status');
+const modelSelect = document.getElementById('modelSelect');
+
+const STORAGE_KEY = 'ava_gpt_o3_render';
+let state = { messages: JSON.parse(localStorage.getItem(STORAGE_KEY + '_messages') || '[]'), model: modelSelect.value };
+
+function saveState() {
+  localStorage.setItem(STORAGE_KEY + '_messages', JSON.stringify(state.messages));
+  localStorage.setItem('ava_model', modelSelect.value);
+}
+
+function renderMessages() {
+  messagesDiv.innerHTML = '';
+  for (const m of state.messages) {
+    const b = document.createElement('div');
+    b.className = 'bubble ' + (m.role==='user'?'user':'ava');
+    b.innerText = (m.role==='user'?'You: ':'Ava: ') + m.content;
+    messagesDiv.appendChild(b);
+  }
+  messagesDiv.scrollTop = messagesDiv.scrollHeight;
+}
+
+async function sendMessage(text) {
+  if (!text) return;
+  state.messages.push({role:'user', content:text});
+  renderMessages();
+  saveState();
+
+  statusLbl.innerText = 'Thinking...';
+
+  try {
+    const payload = {
+      messages: [{role:'system', content:'You are Ava, a helpful, friendly AI that understands slang.'}, ...state.messages.map(m=>({role:m.role==='user'?'user':'assistant', content:m.content}))]
+    };
+
+    const res = await fetch('https://ava-render-server.onrender.com/api/chat', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(payload)
+    });
+
+    if (!res.ok) throw new Error('Server error: ' + res.status);
+    const data = await res.json();
+    const reply = data.choices?.[0]?.message?.content ?? 'No response';
+
+    state.messages.push({role:'assistant', content:reply});
+    saveState();
+    renderMessages();
+    statusLbl.innerText='Ready';
+  } catch(err) {
+    console.error(err);
+    statusLbl.innerText='Error';
+    alert('Error: '+err.message);
+  }
+}
+
+sendBtn.onclick = ()=>{const t=input.value.trim(); if(t){input.value=''; sendMessage(t);}};
+input.addEventListener('keypress', (e)=>{if(e.key==='Enter') sendBtn.click();});
+clearConv.onclick = ()=>{if(confirm('Clear conversation?')){state.messages=[]; saveState(); renderMessages();}};
+downloadConv.onclick = ()=>{const blob=new Blob([JSON.stringify(state.messages,null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='ava-transcript.json'; a.click(); URL.revokeObjectURL(a.href);};
+modelSelect.onchange=()=>{state.model=modelSelect.value; saveState();};
+renderMessages();
+</script>
+</body>
+</html>
